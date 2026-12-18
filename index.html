@@ -1452,6 +1452,23 @@ async function compartilharRelatorio(mesId, funcId){
     }
   }catch(e){ /* usuário cancelou o compartilhamento */ }
 }
+// soma, por ministério, as horas e o custo (horas × valor/hora) dos eventos do mês; evento com vários ministérios divide por igual
+function custoPorMinisterio(mes){
+  const acc={}; const ordem=MINISTERIOS.map(m=>m.id).concat(['']);
+  ordem.forEach(id=>acc[id]={eventos:0,horas:0,custo:0});
+  (mes.dias||[]).forEach(d=>{
+    let h=0, c=0;
+    db.funcionarios.forEach(f=>{ const hr=(+regDe(d,f.id).horas||0); h+=hr; c+=hr*(+f.valorHora||0); });
+    const ms=(d.ministerios||[]).filter(x=>acc[x]&&x);
+    if(!ms.length){ if(h>0){ acc[''].eventos++; acc[''].horas+=h; acc[''].custo+=c; } return; }
+    ms.forEach(id=>{ acc[id].eventos++; acc[id].horas+=h/ms.length; acc[id].custo+=c/ms.length; });
+  });
+  const linhas=MINISTERIOS.map(m=>Object.assign({nome:m.nome},acc[m.id]));
+  if(acc[''].eventos) linhas.push(Object.assign({nome:'Sem ministério marcado'},acc['']));
+  const tot={eventos:0,horas:0,custo:0}; linhas.forEach(l=>{ tot.horas+=l.horas; tot.custo+=l.custo; });
+  tot.eventos=(mes.dias||[]).filter(d=>(d.ministerios||[]).some(x=>acc[x]&&x) || db.funcionarios.some(f=>(+regDe(d,f.id).horas||0)>0)).length;
+  return Object.assign({linhas},tot);
+}
 function gerarTodos(){
   const mes=mesById(mesRelId); if(!mes) return;
   if(!(window.jspdf&&window.jspdf.jsPDF)){ alert('O gerador de PDF ainda está carregando. Aguarde 1-2 segundos e tente de novo.'); return; }
@@ -1471,6 +1488,19 @@ function gerarTodos(){
   let y=(doc.lastAutoTable?doc.lastAutoTable.finalY:50)+12;
   doc.setTextColor(0); doc.setFontSize(12); doc.text(`Total de horas (equipe): ${fmtHoras(totGeralH)}`, 14, y);
   doc.setTextColor(20,120,70); doc.setFontSize(14); doc.text(`Total a pagar (equipe): ${money(totGeralV)}`, 14, y+9);
+  // custo por ministério (no fim do relatório geral)
+  const cm=custoPorMinisterio(mes);
+  y+=22;
+  if(y>230){ doc.setTextColor(150); doc.setFontSize(8.5); doc.text(`Gerado em ${dataExtenso()}`, 14, 287); doc.addPage(); y=20; }
+  doc.setTextColor(0); doc.setFontSize(13); doc.text('Custo por ministério — '+mes.nome, 14, y);
+  doc.autoTable({ startY:y+5, head:[['Ministério','Eventos','Horas','Custo']],
+    body:cm.linhas.map(l=>[l.nome, String(l.eventos), fmtHoras(l.horas), money(l.custo)]),
+    foot:[['Total', String(cm.eventos), fmtHoras(cm.horas), money(cm.custo)]],
+    styles:{fontSize:10,cellPadding:2.6}, headStyles:{fillColor:[79,124,255]}, footStyles:{fillColor:[230,236,250],textColor:20,fontStyle:'bold'},
+    columnStyles:{1:{halign:'center'},2:{halign:'right'},3:{halign:'right'}} });
+  let y2=(doc.lastAutoTable?doc.lastAutoTable.finalY:y+30)+6;
+  doc.setTextColor(110); doc.setFontSize(8.5);
+  doc.text('Custo = horas lançadas no ponto × valor/hora de cada pessoa. Evento com mais de um ministério: o custo é dividido igualmente entre eles.', 14, y2, {maxWidth:182});
   doc.setTextColor(150); doc.setFontSize(8.5); doc.text(`Gerado em ${dataExtenso()}`, 14, 287);
   doc.save(`Relatorio de Horas - ${(mes.nome||'').trim()} (todos).pdf`);
 }
