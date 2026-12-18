@@ -90,6 +90,14 @@
   .esc-botoes { display:flex; gap:8px; flex-wrap:wrap; }
   .esc-btn { display:inline-flex; align-items:center; gap:7px; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:22px; padding:9px 15px; cursor:pointer; font-size:14px; font-weight:500; transition:transform .1s; }
   .esc-btn { min-width:0; max-width:100%; }
+  .min-botoes { display:flex; flex-wrap:wrap; gap:8px; }
+  .min-btn { display:inline-flex; align-items:center; gap:7px; background:rgba(8,22,49,.8); border:1px solid rgba(34,211,238,.28); color:var(--text); border-radius:12px; padding:9px 13px; cursor:pointer; font-size:13.5px; font-weight:500; font-family:inherit; }
+  .min-btn .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; background:var(--mc); }
+  .min-btn:hover { border-color:rgba(125,240,255,.7); }
+  .min-btn.on { border-color:var(--mc); color:var(--mc); font-weight:700; background:color-mix(in srgb, var(--mc) 16%, transparent); box-shadow:0 0 16px -6px var(--mc); }
+  .min-btn.nenhum { --mc:#94a3b8; }
+  .min-tags { display:flex; flex-wrap:wrap; gap:3px; margin:2px 0 4px; }
+  .min-tag { font-size:clamp(8px,calc(var(--cal-col,132px)/13),10.5px); font-weight:700; line-height:1.2; padding:1px 6px; border-radius:20px; color:var(--mc); border:1px solid var(--mc); background:color-mix(in srgb, var(--mc) 14%, transparent); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
   .esc-btn .dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
   .esc-btn .esc-lbl { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; }
   .esc-btn .esc-mk { flex-shrink:0; font-weight:700; }
@@ -592,6 +600,10 @@
     <div class="field" style="margin-top:12px"><label>Como esse evento aparece na agenda</label>
       <input id="evNome" placeholder="Ex.: Culto, Ensaio, Deboras, Restaurando Vidas..." onkeydown="if(event.key==='Enter')salvarEvento()">
     </div>
+    <div class="field"><label>Ministério neste dia</label>
+      <div class="min-botoes" id="evMins"></div>
+      <div class="hint" style="margin-top:6px">Toque para marcar um ou mais. "Nenhum" deixa o dia sem ministério.</div>
+    </div>
     <div class="field"><label>Horário do evento (opcional)</label>
       <input type="time" id="evHora">
       <div class="hint" style="margin-top:6px">Aparece no aviso que a pessoa escalada recebe na véspera.</div>
@@ -1030,7 +1042,7 @@ function montarBlocoEscala(d){
   const titulo = admin
     ? `<div class="cal-ev-nome edit" title="Tocar para renomear o evento" onclick="openEvento('${d.id}')">${nomeEv} <span class="ev-pen">✏️</span> ${conftag}</div>`
     : `<div class="cal-ev-nome">${nomeEv} ${conftag}</div>`;
-  return `<div class="cal-ev">${titulo}<div class="esc-botoes">${botoes}</div>${link}</div>`;
+  return `<div class="cal-ev">${titulo}${tagsMinisterios(d)}<div class="esc-botoes">${botoes}</div>${link}</div>`;
 }
 let calCol = parseInt(localStorage.getItem('bh-calcol')||'',10);
 function aplicarCalZoom(){ if(!calCol||isNaN(calCol)) calCol=(window.innerWidth<=640?92:132); calCol=Math.max(46,Math.min(176,calCol)); document.documentElement.style.setProperty('--cal-col',calCol+'px'); }
@@ -1296,6 +1308,26 @@ function salvarObs(){
   d.reg[fid].obs=document.getElementById('obsTexto').value.trim(); d.reg[fid].t=Date.now();
   save(); closeObs(); renderPonto();
 }
+const MINISTERIOS=[
+  {id:'musica',nome:'Ministério de Música',curto:'Música',cor:'#22d3ee'},
+  {id:'infantil',nome:'Ministério Infantil',curto:'Infantil',cor:'#fbbf24'},
+  {id:'familia',nome:'Ministério da Família',curto:'Família',cor:'#f472b6'},
+  {id:'diaconato',nome:'Diaconato',curto:'Diaconato',cor:'#34d399'}
+];
+let evMinsSel=[];
+function desenharEvMins(){
+  const b=MINISTERIOS.map(m=>`<button type="button" class="min-btn ${evMinsSel.indexOf(m.id)>=0?'on':''}" style="--mc:${m.cor}" onclick="toggleEvMin('${m.id}')"><span class="dot"></span>${esc(m.nome)}</button>`).join('');
+  document.getElementById('evMins').innerHTML=b+`<button type="button" class="min-btn nenhum ${evMinsSel.length?'':'on'}" onclick="toggleEvMin('')"><span class="dot"></span>Nenhum</button>`;
+}
+function toggleEvMin(id){
+  if(!id) evMinsSel=[];
+  else { const i=evMinsSel.indexOf(id); if(i>=0) evMinsSel.splice(i,1); else evMinsSel.push(id); }
+  desenharEvMins();
+}
+function tagsMinisterios(d){
+  const ms=MINISTERIOS.filter(m=>(d.ministerios||[]).indexOf(m.id)>=0);
+  return ms.length? `<div class="min-tags">${ms.map(m=>`<span class="min-tag" style="--mc:${m.cor}" title="${esc(m.nome)}">${esc(m.curto)}</span>`).join('')}</div>` : '';
+}
 function openEvento(diaId){
   if(!ehAdmin()) return;
   const mes=mesById(mesAtualId); const d=(mes.dias||[]).find(x=>x.id===diaId); if(!d) return;
@@ -1305,6 +1337,7 @@ function openEvento(diaId){
   document.getElementById('evData').textContent=(p[2]||'?')+'/'+(p[1]||'?')+' · '+esc((d.diaSemana||diaSemanaPT(d.data)||''));
   document.getElementById('evNome').value=d.evento||'';
   document.getElementById('evHora').value=d.hora||'';
+  evMinsSel=(d.ministerios||[]).filter(x=>MINISTERIOS.some(m=>m.id===x)); desenharEvMins();
   document.getElementById('evTitulo').textContent='✏️ Evento';
   document.getElementById('evSalvar').textContent='Salvar';
   document.getElementById('evExcluir').style.display='';
@@ -1319,6 +1352,7 @@ function novoEvento(iso){
   document.getElementById('evData').textContent=(p[2]||'?')+'/'+(p[1]||'?')+' · '+esc(diaSemanaPT(iso)||'');
   document.getElementById('evNome').value='';
   document.getElementById('evHora').value='';
+  evMinsSel=[]; desenharEvMins();
   document.getElementById('evTitulo').textContent='➕ Novo evento';
   document.getElementById('evSalvar').textContent='Adicionar evento';
   document.getElementById('evExcluir').style.display='none';
@@ -1327,13 +1361,14 @@ function novoEvento(iso){
 }
 function closeEvento(){ document.getElementById('overlayEvento').classList.remove('open'); }
 function salvarEvento(){
-  const nome=document.getElementById('evNome').value.trim();
+  let nome=document.getElementById('evNome').value.trim();
   const hora=document.getElementById('evHora').value||'';
+  const mins=MINISTERIOS.filter(m=>evMinsSel.indexOf(m.id)>=0).map(m=>m.id);
   const mes=mesById(mesAtualId); if(!mes) return;
   const id=document.getElementById('evDiaId').value;
   const nova=document.getElementById('evNovaData').value;
-  if(id){ const d=(mes.dias||[]).find(x=>x.id===id); if(!d) return; d.evento=nome; if(hora) d.hora=hora; else delete d.hora; }
-  else if(nova){ if(!nome){ document.getElementById('evNome').focus(); return; } if(!mes.dias) mes.dias=[]; mes.dias.push({id:uid('d'), data:nova, diaSemana:diaSemanaPT(nova), evento:nome, escala:[], reg:{}}); if(hora) mes.dias[mes.dias.length-1].hora=hora; }
+  if(id){ const d=(mes.dias||[]).find(x=>x.id===id); if(!d) return; d.evento=nome; if(hora) d.hora=hora; else delete d.hora; if(mins.length) d.ministerios=mins; else delete d.ministerios; }
+  else if(nova){ if(!nome && mins.length) nome=MINISTERIOS.filter(m=>mins.indexOf(m.id)>=0).map(m=>m.curto).join(' + '); if(!nome){ document.getElementById('evNome').focus(); return; } if(!mes.dias) mes.dias=[]; mes.dias.push({id:uid('d'), data:nova, diaSemana:diaSemanaPT(nova), evento:nome, escala:[], reg:{}}); if(hora) mes.dias[mes.dias.length-1].hora=hora; if(mins.length) mes.dias[mes.dias.length-1].ministerios=mins; }
   else return;
   save(); closeEvento(); renderAgenda();
 }
