@@ -1,10 +1,10 @@
 // Função serverless do Vercel: lê e grava os dados compartilhados no Vercel KV (Upstash Redis).
-//   GET  /api/data  -> retorna { funcionarios, meses, disponibilidade, funcoes, config, usuarios } (usuarios SEM as senhas)
+//   GET  /api/data  -> retorna { funcionarios, meses, disponibilidade, funcoes, config, usuarios, gastos } (usuarios SEM as senhas)
 //   POST /api/data  -> salva os dados
 // Segurança:
 //   - exige sessão (header x-token, entregue por /api/login). Sem sessão válida: 401 { error: 'login_necessario' }.
 //   - as senhas nunca saem do servidor. Ao salvar, quem não manda a senha de um usuário mantém a que já estava.
-//   - só ADMINISTRADOR altera usuários, funcionários (valor/hora), funções e configurações. Funcionário grava só agenda, escala e ponto.
+//   - só ADMINISTRADOR altera usuários, funcionários (valor/hora), funções, configurações e gastos. Funcionário grava só agenda, escala e ponto.
 //   - (se ACCESS_CODE estiver definido, continua exigindo também o header x-access-code.)
 const { KV_URL, KV_TOKEN, DATA_KEY, kv } = require('./_util');
 const { usuarioDaSessao } = require('./_auth');
@@ -26,7 +26,7 @@ module.exports = async (req, res) => {
     const admin = instalacaoNova || (quem && quem.papel === 'admin');
 
     if (req.method === 'GET') {
-      const data = atual || { funcionarios: [], meses: [] };
+      const data = atual || { funcionarios: [], meses: [], gastos: [] };
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json(Object.assign({}, data, { usuarios: (data.usuarios || []).map(semSenha) }));
       return;
@@ -41,7 +41,8 @@ module.exports = async (req, res) => {
         disponibilidade: (body.disponibilidade && typeof body.disponibilidade === 'object') ? body.disponibilidade : {},
         funcoes: Array.isArray(body.funcoes) ? body.funcoes : [],
         config: (body.config && typeof body.config === 'object') ? body.config : {},
-        usuarios: Array.isArray(body.usuarios) ? body.usuarios : []
+        usuarios: Array.isArray(body.usuarios) ? body.usuarios : [],
+        gastos: Array.isArray(body.gastos) ? body.gastos : (atual && Array.isArray(atual.gastos) ? atual.gastos : [])
       };
       // Trava: nunca deixa um envio vazio apagar o banco (aparelho com defeito ou envio por engano).
       if (!safe.funcionarios.length && !safe.meses.length) {
@@ -50,7 +51,7 @@ module.exports = async (req, res) => {
       if (atual && !instalacaoNova) {
         if (!admin) {
           // funcionário: só agenda/escala/ponto (meses e disponibilidade). O resto fica como já estava.
-          safe.funcionarios = atual.funcionarios || []; safe.funcoes = atual.funcoes || []; safe.config = atual.config || {}; safe.usuarios = atual.usuarios || [];
+          safe.funcionarios = atual.funcionarios || []; safe.funcoes = atual.funcoes || []; safe.config = atual.config || {}; safe.usuarios = atual.usuarios || []; safe.gastos = atual.gastos || [];
         } else {
           // administrador: usuários vêm sem senha; quem não manda senha mantém a antiga; usuário novo precisa de senha.
           const antigos = Object.fromEntries((atual.usuarios || []).map(u => [u.id, u]));

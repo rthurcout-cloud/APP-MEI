@@ -615,6 +615,24 @@
     </div>
   </div>
 </div>
+<!-- MODAL GASTO -->
+<div class="overlay" id="overlayGasto">
+  <div class="modal" style="max-width:480px">
+    <h2 id="gastoTitulo">Lançar gasto</h2>
+    <input type="hidden" id="gastoId">
+    <div class="row">
+      <div class="field"><label>Data</label><input type="date" id="gastoData" required></div>
+      <div class="field"><label>Ministério</label><input type="text" id="gastoMinisterio" list="gastoMinisterios" placeholder="Ex.: Louvor" required><datalist id="gastoMinisterios"></datalist></div>
+    </div>
+    <div class="field"><label>Descrição</label><input type="text" id="gastoDescricao" placeholder="O que foi comprado ou pago?" required></div>
+    <div class="field"><label>Valor (R$)</label><input type="number" id="gastoValor" min="0.01" step="0.01" placeholder="0,00" required></div>
+    <div class="modal-actions">
+      <button class="btn danger" id="btnExcluirGasto" onclick="excluirGasto()" style="margin-right:auto;display:none">Excluir</button>
+      <button class="btn secondary" onclick="closeGasto()">Cancelar</button>
+      <button class="btn" onclick="salvarGasto()">Salvar gasto</button>
+    </div>
+  </div>
+</div>
 <!-- MODAL ESCALA -->
 <div class="overlay" id="overlayEscala">
   <div class="modal">
@@ -660,8 +678,8 @@
 </div>
 
 <script>
-let db = { funcionarios: [], meses: [], disponibilidade: {}, funcoes: [], config: {}, usuarios: [] };
-let mesAtualId = null, dispFuncId = null, mesRelId = null;
+let db = { funcionarios: [], meses: [], disponibilidade: {}, funcoes: [], config: {}, usuarios: [], gastos: [] };
+let mesAtualId = null, dispFuncId = null, mesRelId = null, mesGastosFiltro = '';
 let pontoDiaId = ''; // dia mostrado no Ponto (vazio = usa o dia de hoje)
 let accessCode = localStorage.getItem('bh-code') || '';
 let precisaLogin = false;   // o servidor pediu login (sem sessão válida)
@@ -670,7 +688,7 @@ let precisaLogin = false;   // o servidor pediu login (sem sessão válida)
 function authHeaders(extra){ let tk=''; try{ tk=localStorage.getItem('bh-token')||''; }catch(e){} return Object.assign({ 'x-access-code': accessCode, 'x-token': tk }, extra||{}); }
 // sessão vencida ou recusada pelo servidor: limpa tudo e volta pra tela de login (as senhas continuam as mesmas)
 function sessaoExpirou(){ try{ localStorage.removeItem('bh-token'); localStorage.removeItem('bh-user'); localStorage.removeItem('bh-db'); }catch(e){} location.reload(); }
-function normalize(d){ return { funcionarios:Array.isArray(d&&d.funcionarios)?d.funcionarios:[], meses:Array.isArray(d&&d.meses)?d.meses:[], disponibilidade:(d&&typeof d.disponibilidade==='object'&&d.disponibilidade)?d.disponibilidade:{}, funcoes:Array.isArray(d&&d.funcoes)?d.funcoes:[], config:(d&&typeof d.config==='object'&&d.config)?d.config:{}, usuarios:Array.isArray(d&&d.usuarios)?d.usuarios:[] }; }
+function normalize(d){ return { funcionarios:Array.isArray(d&&d.funcionarios)?d.funcionarios:[], meses:Array.isArray(d&&d.meses)?d.meses:[], disponibilidade:(d&&typeof d.disponibilidade==='object'&&d.disponibilidade)?d.disponibilidade:{}, funcoes:Array.isArray(d&&d.funcoes)?d.funcoes:[], config:(d&&typeof d.config==='object'&&d.config)?d.config:{}, usuarios:Array.isArray(d&&d.usuarios)?d.usuarios:[], gastos:Array.isArray(d&&d.gastos)?d.gastos:[] }; }
 function setSync(state){
   const map={ ok:['✓ Sincronizado','var(--green)'], salvando:['Salvando…','var(--amber)'], erro:['Erro ao salvar','var(--red)'], off:['Sem conexão','var(--muted)'], bloqueado:['Código necessário','var(--red)'], conectando:['Conectando…','var(--muted)'] };
   const [txt,cor]=map[state]||map.conectando;
@@ -789,9 +807,23 @@ function horasFuncMes(mes,fid){ return (mes.dias||[]).reduce((s,d)=>s+(+regDe(d,
 function horasDia(d){ return db.funcionarios.reduce((s,f)=>s+(+regDe(d,f.id).horas||0),0); }
 function totalPagarMes(mes){ return db.funcionarios.reduce((s,f)=>s+horasFuncMes(mes,f.id)*(+f.valorHora||0),0); }
 function hojeISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
-function dataExtenso(){ const d=new Date(); const dias=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']; const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']; return `${dias[d.getDay()]}, ${d.getDate()} de ${meses[d.getMonth()]} de ${d.getFullYear()}`; }
+const NOMES_MESES_PT=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+function dataExtenso(){ const d=new Date(); const dias=['Domingo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado']; return `${dias[d.getDay()]}, ${d.getDate()} de ${NOMES_MESES_PT[d.getMonth()]} de ${d.getFullYear()}`; }
 const MESES_PT={janeiro:1,fevereiro:2,'março':3,marco:3,abril:4,maio:5,junho:6,julho:7,agosto:8,setembro:9,outubro:10,novembro:11,dezembro:12};
 function mesAnoDe(mes){ if(mes.dias&&mes.dias[0]&&mes.dias[0].data){ const p=mes.dias[0].data.split('-'); return {ano:+p[0],mes:+p[1]}; } const t=(mes.nome||'').toLowerCase().split(/\s+/); return {ano:+(t[1]||2026), mes:(MESES_PT[t[0]]||1)}; }
+function garantirAgendaAno(ano){
+  const existentes=new Set(db.meses.map(m=>{ const p=mesAnoDe(m); return `${p.ano}-${p.mes}`; }));
+  let alterou=false;
+  NOMES_MESES_PT.forEach((nome,i)=>{
+    const mes=i+1, chave=`${ano}-${mes}`;
+    if(existentes.has(chave)) return;
+    db.meses.push({id:uid('m'),nome:`${nome} ${ano}`,dias:[]});
+    existentes.add(chave);
+    alterou=true;
+  });
+  if(alterou) db.meses.sort((a,b)=>{ const pa=mesAnoDe(a), pb=mesAnoDe(b); return pa.ano-pb.ano||pa.mes-pb.mes; });
+  return alterou;
+}
 function todosDias(){ const out=[]; db.meses.forEach(m=>(m.dias||[]).forEach(d=>out.push({mes:m,dia:d}))); return out; }
 
 /* ---------- Navegação ---------- */
@@ -1053,7 +1085,6 @@ function renderEscala(boxId){
   const mesOpts=db.meses.map(x=>`<option value="${x.id}" ${x.id===mesAtualId?'selected':''}>${esc(x.nome)}</option>`).join('');
   const dias=(mes.dias||[]);
   const cab=`<div class="toolbar"><select onchange="setMes(this.value)">${mesOpts}</select><div class="zoomctl"><span>Zoom</span><button class="btn secondary" onclick="calZoomStep(-1)" aria-label="Diminuir">−</button><button class="btn secondary" onclick="calZoomStep(1)" aria-label="Aumentar">+</button></div></div>`;
-  if(!dias.length){ box.innerHTML=cab+'<div class="empty"><div class="big">🗓️</div>Nenhum evento neste mês.<br>Crie eventos no <b>Banco de Horas</b> (+ Novo dia).</div>'; return; }
   const porData={}; dias.forEach(d=>{ (porData[d.data]=porData[d.data]||[]).push(d); });
   const {ano,mes:mm}=mesAnoDe(mes);
   const offset=(new Date(ano,mm-1,1).getDay()+6)%7; // 0 = segunda-feira
@@ -1068,7 +1099,8 @@ function renderEscala(boxId){
     cells+=`<div class="cal-cel"><div class="cal-num">${day}</div>${evs.map(montarBlocoEscala).join('')}${addEv}</div>`;
   }
   const legenda=`<div class="esc-legenda"><span class="lg"><span class="sw n"></span>não definido</span><span class="lg"><span class="sw v"></span>escalado / pode ✓</span><span class="lg"><span class="sw r"></span>não pode ✗</span><span style="color:var(--muted)">— toque no nome para alternar.</span></div>`;
-  box.innerHTML=cab+legenda+`<div class="cal-wrap"><div class="cal-head">${head}</div><div class="cal-grid">${cells}</div></div><div class="hint" style="margin-top:8px">📱 No celular, use os botões <b>−</b> / <b>+</b> (Zoom) para diminuir e fazer a semana caber na tela, ou deslize para o lado.</div>`;
+  const emptyHint=!dias.length?(ehAdmin()?'<div class="hint" style="margin:0 0 8px">Agenda vazia — use <b>+ evento</b> no dia desejado para começar a montar a escala.</div>':'<div class="hint" style="margin:0 0 8px">Ainda não há eventos cadastrados neste mês.</div>'):'';
+  box.innerHTML=cab+legenda+emptyHint+`<div class="cal-wrap"><div class="cal-head">${head}</div><div class="cal-grid">${cells}</div></div><div class="hint" style="margin-top:8px">📱 No celular, use os botões <b>−</b> / <b>+</b> (Zoom) para diminuir e fazer a semana caber na tela, ou deslize para o lado.</div>`;
 }
 function openEscala(diaId){
   const mes=mesById(mesAtualId); const d=(mes.dias||[]).find(x=>x.id===diaId); if(!d) return;
@@ -1138,6 +1170,22 @@ function renderFinanceiro(){
   const totFunc=funcs.map(f=>{ let v=0; db.meses.forEach(m=>v+=horasFuncMes(m,f.id)*(+f.valorHora||0)); return `<td>${money(v)}</td>`; }).join('');
   let grand=0; db.meses.forEach(m=>grand+=totalPagarMes(m));
   const cardsAno=funcs.map(f=>{ let h=0,v=0; db.meses.forEach(m=>{ const hh=horasFuncMes(m,f.id); h+=hh; v+=hh*(+f.valorHora||0); }); return `<div class="pay-card"><div class="nome"><span class="avatar" style="background:${corFunc(f.id)}">${esc(iniciais(f.nome))}</span>${esc(f.nome)}</div><div class="linha"><span>Horas no ano</span><b style="color:var(--text)">${fmtHoras(h)}</b></div><div class="linha" style="margin-top:6px"><span>Total no ano</span><b class="total">${money(v)}</b></div></div>`; }).join('');
+  const mesesFinanceiro=new Map();
+  db.meses.forEach(m=>{ const p=mesAnoDe(m), chave=`${p.ano}-${String(p.mes).padStart(2,'0')}`; mesesFinanceiro.set(chave,`${NOMES_MESES_PT[p.mes-1]} ${p.ano}`); });
+  (db.gastos||[]).forEach(g=>{ const chave=(g.data||'').slice(0,7); if(/^\d{4}-\d{2}$/.test(chave)&&!mesesFinanceiro.has(chave)){ const [ano,mes]=chave.split('-').map(Number); mesesFinanceiro.set(chave,`${NOMES_MESES_PT[mes-1]||'Mês'} ${ano}`); } });
+  const mesesOrdenados=Array.from(mesesFinanceiro.entries()).sort((a,b)=>a[0].localeCompare(b[0]));
+  const mesAtual=mesById(mesAtualId); const mesAtualPartes=mesAtual?mesAnoDe(mesAtual):null;
+  const mesAtualChave=mesAtualPartes?`${mesAtualPartes.ano}-${String(mesAtualPartes.mes).padStart(2,'0')}`:'todos';
+  if(mesGastosFiltro!=='todos'&&!mesesFinanceiro.has(mesGastosFiltro)) mesGastosFiltro=mesesFinanceiro.has(mesAtualChave)?mesAtualChave:'todos';
+  const gastosFiltrados=(db.gastos||[]).filter(g=>mesGastosFiltro==='todos'||(g.data||'').slice(0,7)===mesGastosFiltro).slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  const totaisMinisterio=new Map();
+  gastosFiltrados.forEach(g=>{ const nome=(g.ministerio||'Sem ministério').trim()||'Sem ministério'; const chave=nome.toLocaleLowerCase('pt-BR'); const atual=totaisMinisterio.get(chave)||{nome,total:0}; atual.total+=Number(g.valor)||0; totaisMinisterio.set(chave,atual); });
+  const linhasMinisterio=Array.from(totaisMinisterio.values()).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(x=>`<tr><td class="dia"><b>${esc(x.nome)}</b></td><td class="tot">${money(x.total)}</td></tr>`).join('');
+  const totalGastos=gastosFiltrados.reduce((s,g)=>s+(Number(g.valor)||0),0);
+  const linhasGastos=gastosFiltrados.map(g=>`<tr><td>${esc(fmtData(g.data))}</td><td>${esc(g.ministerio||'')}</td><td>${esc(g.descricao||'')}</td><td class="tot">${money(g.valor)}</td><td><button class="btn secondary small" onclick="openGasto('${esc(g.id)}')">Editar</button></td></tr>`).join('');
+  const opcoesMesGastos=`<option value="todos" ${mesGastosFiltro==='todos'?'selected':''}>Todos os meses</option>`+mesesOrdenados.map(([chave,nome])=>`<option value="${chave}" ${chave===mesGastosFiltro?'selected':''}>${esc(nome)}</option>`).join('');
+  const sugestoesMinisterios=Array.from(new Set((db.gastos||[]).map(g=>(g.ministerio||'').trim()).filter(Boolean))).sort((a,b)=>a.localeCompare(b,'pt-BR')).map(x=>`<option value="${esc(x)}"></option>`).join('');
+  document.getElementById('gastoMinisterios').innerHTML=sugestoesMinisterios;
   cont.innerHTML=`<div class="section-label">Valor a pagar — mês a mês</div>
     <div class="tbl-wrap"><table class="planilha">
       <thead><tr><th style="text-align:left">Mês</th>${thFunc}<th>Total do mês</th></tr></thead>
@@ -1146,7 +1194,49 @@ function renderFinanceiro(){
     </table></div>
     <div class="hint">Calculado das horas lançadas (horas × valor/hora). Meses sem horas aparecem com "—".</div>
     <div class="section-label" style="margin-top:22px">Acumulado do ano por funcionário</div>
-    <div class="pay-grid">${cardsAno}</div>`;
+    <div class="pay-grid">${cardsAno}</div>
+    <div class="section-label" style="margin-top:28px">Gastos por ministério</div>
+    <div class="toolbar"><select aria-label="Filtrar gastos por mês" onchange="mesGastosFiltro=this.value;renderFinanceiro()">${opcoesMesGastos}</select><button class="btn" onclick="openGasto()">+ Lançar gasto</button></div>
+    <div class="hint">Total de gastos no período: <b>${money(totalGastos)}</b>. Os gastos ficam separados dos valores a pagar por horas.</div>
+    <div class="section-label">Total por ministério</div>
+    <div class="tbl-wrap"><table class="planilha"><thead><tr><th style="text-align:left">Ministério</th><th>Total gasto</th></tr></thead><tbody>${linhasMinisterio||'<tr><td colspan="2" class="hint">Nenhum gasto lançado neste período.</td></tr>'}</tbody><tfoot><tr class="receber"><td style="text-align:left">Total</td><td>${money(totalGastos)}</td></tr></tfoot></table></div>
+    <div class="section-label" style="margin-top:18px">Lançamentos</div>
+    <div class="tbl-wrap"><table class="planilha"><thead><tr><th>Data</th><th>Ministério</th><th style="text-align:left">Descrição</th><th>Valor</th><th>Ações</th></tr></thead><tbody>${linhasGastos||'<tr><td colspan="5" class="hint">Nenhum gasto lançado neste período.</td></tr>'}</tbody></table></div>`;
+}
+function openGasto(id){
+  if(!ehAdmin()) return;
+  const gasto=id?(db.gastos||[]).find(x=>x.id===id):null;
+  document.getElementById('gastoTitulo').textContent=gasto?'Editar gasto':'Lançar gasto';
+  document.getElementById('gastoId').value=gasto?gasto.id:'';
+  const hoje=hojeISO();
+  document.getElementById('gastoData').value=gasto?gasto.data:(mesGastosFiltro!=='todos'&&mesGastosFiltro&&!hoje.startsWith(mesGastosFiltro)?`${mesGastosFiltro}-01`:hoje);
+  document.getElementById('gastoMinisterio').value=gasto?gasto.ministerio:'';
+  document.getElementById('gastoDescricao').value=gasto?gasto.descricao:'';
+  document.getElementById('gastoValor').value=gasto?gasto.valor:'';
+  document.getElementById('btnExcluirGasto').style.display=gasto?'':'none';
+  document.getElementById('overlayGasto').classList.add('open');
+}
+function closeGasto(){ document.getElementById('overlayGasto').classList.remove('open'); }
+document.getElementById('overlayGasto').addEventListener('click',e=>{ if(e.target.id==='overlayGasto') closeGasto(); });
+function salvarGasto(){
+  if(!ehAdmin()) return;
+  const data=document.getElementById('gastoData').value;
+  const ministerio=document.getElementById('gastoMinisterio').value.trim();
+  const descricao=document.getElementById('gastoDescricao').value.trim();
+  const valor=Number(document.getElementById('gastoValor').value);
+  if(!data||!ministerio||!descricao||!Number.isFinite(valor)||valor<=0){ alert('Preencha a data, o ministério, a descrição e um valor maior que zero.'); return; }
+  const id=document.getElementById('gastoId').value;
+  if(id){ const gasto=(db.gastos||[]).find(x=>x.id===id); if(!gasto){ alert('Este gasto não foi encontrado. Atualize a página e tente novamente.'); return; } Object.assign(gasto,{data,ministerio,descricao,valor}); }
+  else { if(!Array.isArray(db.gastos)) db.gastos=[]; db.gastos.push({id:uid('g'),data,ministerio,descricao,valor}); }
+  save(); closeGasto(); renderFinanceiro();
+}
+function excluirGasto(){
+  if(!ehAdmin()) return;
+  const id=document.getElementById('gastoId').value;
+  const gasto=(db.gastos||[]).find(x=>x.id===id); if(!gasto){ alert('Este gasto não foi encontrado. Atualize a página e tente novamente.'); return; }
+  if(!confirm(`Excluir o gasto "${gasto.descricao}" de ${money(gasto.valor)}?`)) return;
+  db.gastos=db.gastos.filter(x=>x.id!==id);
+  save(); closeGasto(); renderFinanceiro();
 }
 
 /* ---------- Funções (papéis da equipe) ---------- */
@@ -1779,7 +1869,7 @@ if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch
   if(precisaLogin){ try{ localStorage.removeItem('bh-user'); localStorage.removeItem('bh-token'); localStorage.removeItem('bh-db'); }catch(e){} try{ const l=await (await fetch('/api/login')).json(); db.usuarios=l.usuarios||[]; }catch(e){} }
   else if(!ok){ try{ const bk=localStorage.getItem('bh-db'); if(bk){ db=normalize(JSON.parse(bk)); setSync('off'); } }catch(e){} }
   // só semeia/grava se realmente carregou do servidor — evita gravar dados vazios por cima
-  if(ok){ const s1=seedUsuarios(); const s2=seedCargos(); if(s1||s2) save(); }
+  if(ok){ const s1=seedUsuarios(); const s2=seedCargos(); const s3=garantirAgendaAno(2027); if(s1||s2||s3) save(); }
   if(db.meses.length){ const hoje=hojeISO(); const m=db.meses.find(x=>{ const {ano,mes}=mesAnoDe(x); return `${ano}-${String(mes).padStart(2,'0')}`===hoje.slice(0,7); }); mesAtualId=m?m.id:db.meses[0].id; }
   if(db.funcionarios.length) dispFuncId=db.funcionarios[0].id;
   aplicarIdentidade();

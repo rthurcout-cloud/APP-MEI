@@ -11,7 +11,7 @@ async function kv(command) {
   if (!r.ok) throw new Error('KV ' + r.status + ': ' + (await r.text()));
   return r.json();
 }
-async function getData() { const out = await kv(['GET', DATA_KEY]); return out && out.result ? JSON.parse(out.result) : { funcionarios: [], meses: [], disponibilidade: {}, funcoes: [], config: {} }; }
+async function getData() { const out = await kv(['GET', DATA_KEY]); return out && out.result ? JSON.parse(out.result) : { funcionarios: [], meses: [], disponibilidade: {}, funcoes: [], config: {}, gastos: [] }; }
 async function setData(d) { await kv(['SET', DATA_KEY, JSON.stringify(d)]); }
 
 function cellV(ws, addr) { const c = ws[addr]; return c ? c.v : undefined; }

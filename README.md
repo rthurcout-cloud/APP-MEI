@@ -8,6 +8,8 @@ Funciona pelo navegador e dá pra instalar na tela inicial do iPhone. Tudo pelo 
 ## Conteúdo importado
 - 4 funcionários (Nathan, Maycon, Daniel — R$35/h; Arthur — R$40/h)
 - 7 meses (Junho a Dezembro 2026) com a agenda diária/eventos. Junho já vem com horas lançadas.
+- Ao abrir uma versão atualizada do app, os meses vazios de 2027 são acrescentados ao seletor da Agenda/Escala, sem alterar os dados existentes.
+- O Financeiro permite lançar gastos por ministério, consultar o total por ministério e filtrar os lançamentos por mês.
 
 ## Deploy (mesmo passo a passo do app de gravações)
 
