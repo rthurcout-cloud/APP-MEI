@@ -1178,6 +1178,28 @@ function renderFinanceiro(){
   const mesAtualChave=mesAtualPartes?`${mesAtualPartes.ano}-${String(mesAtualPartes.mes).padStart(2,'0')}`:'todos';
   if(mesGastosFiltro!=='todos'&&!mesesFinanceiro.has(mesGastosFiltro)) mesGastosFiltro=mesesFinanceiro.has(mesAtualChave)?mesAtualChave:'todos';
   const gastosFiltrados=(db.gastos||[]).filter(g=>mesGastosFiltro==='todos'||(g.data||'').slice(0,7)===mesGastosFiltro).slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  const mesesCustoFiltrados=db.meses.filter(m=>{
+    if(mesGastosFiltro==='todos') return true;
+    const p=mesAnoDe(m);
+    return `${p.ano}-${String(p.mes).padStart(2,'0')}`===mesGastosFiltro;
+  });
+  const custosPorMinisterio=new Map();
+  let totalEventosMinisterios=0, totalHorasMinisterios=0, totalCustoMinisterios=0;
+  mesesCustoFiltrados.forEach(m=>{
+    const resumo=custoPorMinisterio(m);
+    totalEventosMinisterios+=resumo.eventos;
+    totalHorasMinisterios+=resumo.horas;
+    totalCustoMinisterios+=resumo.custo;
+    resumo.linhas.forEach(l=>{
+      const chave=l.nome.toLocaleLowerCase('pt-BR');
+      const atual=custosPorMinisterio.get(chave)||{nome:l.nome,eventos:0,horas:0,custo:0};
+      atual.eventos+=l.eventos;
+      atual.horas+=l.horas;
+      atual.custo+=l.custo;
+      custosPorMinisterio.set(chave,atual);
+    });
+  });
+  const linhasCustoMinisterios=Array.from(custosPorMinisterio.values()).map(x=>`<tr><td class="dia"><b>${esc(x.nome)}</b></td><td>${x.eventos}</td><td>${fmtHoras(x.horas)}</td><td class="tot">${money(x.custo)}</td></tr>`).join('');
   const totaisMinisterio=new Map();
   gastosFiltrados.forEach(g=>{ const nome=(g.ministerio||'Sem ministério').trim()||'Sem ministério'; const chave=nome.toLocaleLowerCase('pt-BR'); const atual=totaisMinisterio.get(chave)||{nome,total:0}; atual.total+=Number(g.valor)||0; totaisMinisterio.set(chave,atual); });
   const linhasMinisterio=Array.from(totaisMinisterio.values()).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR')).map(x=>`<tr><td class="dia"><b>${esc(x.nome)}</b></td><td class="tot">${money(x.total)}</td></tr>`).join('');
@@ -1195,9 +1217,14 @@ function renderFinanceiro(){
     <div class="hint">Calculado das horas lançadas (horas × valor/hora). Meses sem horas aparecem com "—".</div>
     <div class="section-label" style="margin-top:22px">Acumulado do ano por funcionário</div>
     <div class="pay-grid">${cardsAno}</div>
-    <div class="section-label" style="margin-top:28px">Gastos por ministério</div>
-    <div class="toolbar"><select aria-label="Filtrar gastos por mês" onchange="mesGastosFiltro=this.value;renderFinanceiro()">${opcoesMesGastos}</select><button class="btn" onclick="openGasto()">+ Lançar gasto</button></div>
-    <div class="hint">Total de gastos no período: <b>${money(totalGastos)}</b>. Os gastos ficam separados dos valores a pagar por horas.</div>
+    <div class="section-label" style="margin-top:28px">Resumo financeiro por ministério</div>
+    <div class="toolbar"><select aria-label="Filtrar relatório e gastos por mês" onchange="mesGastosFiltro=this.value;renderFinanceiro()">${opcoesMesGastos}</select><button class="btn" onclick="openGasto()">+ Lançar gasto</button></div>
+    <div class="hint">O filtro mensal atualiza os custos de horas e os gastos lançados. Em "Todos os meses", os valores são acumulados.</div>
+    <div class="section-label">Custo de horas por ministério — igual ao relatório financeiro</div>
+    <div class="hint">Calculado pelas horas lançadas × valor/hora. Em eventos com mais de um ministério, o custo é dividido igualmente.</div>
+    <div class="tbl-wrap"><table class="planilha"><thead><tr><th style="text-align:left">Ministério</th><th>Eventos</th><th>Horas</th><th>Custo</th></tr></thead><tbody>${linhasCustoMinisterios||'<tr><td colspan="4" class="hint">Nenhum registro de horas neste período.</td></tr>'}</tbody><tfoot><tr class="receber"><td style="text-align:left">Total</td><td>${totalEventosMinisterios}</td><td>${fmtHoras(totalHorasMinisterios)}</td><td>${money(totalCustoMinisterios)}</td></tr></tfoot></table></div>
+    <div class="section-label" style="margin-top:18px">Gastos lançados por ministério</div>
+    <div class="hint">Total de gastos no período: <b>${money(totalGastos)}</b>. Esses lançamentos ficam separados dos custos de horas e dos valores a pagar.</div>
     <div class="section-label">Total por ministério</div>
     <div class="tbl-wrap"><table class="planilha"><thead><tr><th style="text-align:left">Ministério</th><th>Total gasto</th></tr></thead><tbody>${linhasMinisterio||'<tr><td colspan="2" class="hint">Nenhum gasto lançado neste período.</td></tr>'}</tbody><tfoot><tr class="receber"><td style="text-align:left">Total</td><td>${money(totalGastos)}</td></tr></tfoot></table></div>
     <div class="section-label" style="margin-top:18px">Lançamentos</div>
