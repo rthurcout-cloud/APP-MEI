@@ -22,7 +22,8 @@ module.exports = async (req, res) => {
     const falhas = parseInt(((await kv(['GET', chave])).result) || '0', 10);
     if (falhas >= 10) { res.status(429).json({ error: 'muitas_tentativas' }); return; }
     const u = (d.usuarios || []).find(x => x.id === body.id);
-    if (!u || !u.senha || !igual(body.senha, u.senha)) {
+    if (u && !u.senha) { res.status(403).json({ error: 'sem_senha' }); return; }
+    if (!u || !igual(body.senha, u.senha)) {
       const n = (await kv(['INCR', chave])).result;
       if (n === 1) await kv(['EXPIRE', chave, '900']);
       res.status(401).json({ error: 'senha_incorreta' }); return;

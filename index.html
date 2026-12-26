@@ -701,12 +701,14 @@ async function carregarDoServidor(){
     let r; try { r=await fetch('/api/data',{headers:authHeaders()}); } catch(e){ setSync('off'); return false; }
     if(r.status===401){ let j={}; try{ j=await r.json(); }catch(e){} if(j.error==='login_necessario'){ precisaLogin=true; setSync('bloqueado'); return false; } if(!pedirCodigo('Código incorreto ou necessário. Digite o código de acesso:')){ setSync('bloqueado'); return false; } continue; }
     if(!r.ok){ setSync('erro'); return false; }
-    db=normalize(await r.json());
+    const recebido=await r.json(); versaoLocal=recebido.versao||''; db=normalize(recebido);
     if(!db.funcionarios.length && !db.meses.length){ try { const seed=await (await fetch('dados-iniciais.json')).json(); db=normalize(seed); await pushAgora(); } catch(e){} }
     try{ localStorage.setItem('bh-db', JSON.stringify(db)); }catch(e){}
     setSync('ok'); return true;
   }
 }
+let ultimoUso=Date.now(); ['pointerdown','keydown'].forEach(e=>document.addEventListener(e,()=>{ const parado=Date.now()-ultimoUso>600000; ultimoUso=Date.now(); if(parado&&versaoLocal) sincronizarBaixar(); }));
+let versaoLocal='';         // versão dos dados que esta tela já tem
 let pushTimer=null, enviando=false, pendente=false;
 function save(){ pendente=true; setSync('salvando'); try{ localStorage.setItem('bh-db', JSON.stringify(db)); }catch(e){} clearTimeout(pushTimer); pushTimer=setTimeout(pushAgora,600); }
 async function pushAgora(){
@@ -723,10 +725,11 @@ function flushSave(comKeepalive){
   if(comKeepalive){ try{ fetch('/api/data',{method:'POST',keepalive:true,headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(db)}); pendente=false; }catch(e){} }
   else pushAgora();
 }
-document.addEventListener('visibilitychange',()=>{ if(document.hidden) flushSave(false); });
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) flushSave(false); else { ultimoUso=Date.now(); if(versaoLocal) sincronizarBaixar(); } });
 window.addEventListener('pagehide',()=>flushSave(true));
 window.addEventListener('beforeunload',()=>flushSave(true));
-async function sincronizarBaixar(){ if(document.querySelector('.overlay.open')) return; if(enviando||pendente) return; let r; try { r=await fetch('/api/data',{headers:authHeaders()}); } catch(e){ setSync('off'); return; } if(r.status===401){ let j={}; try{ j=await r.json(); }catch(e){} if(j.error==='login_necessario') sessaoExpirou(); return; } if(!r.ok) return; const novo=normalize(await r.json()); if(JSON.stringify(novo)!==JSON.stringify(db)){ db=novo; if(!mesById(mesAtualId)) mesAtualId=db.meses[0]?db.meses[0].id:null; if(usuarioAtual){ usuarioAtual=(db.usuarios||[]).find(x=>x.id===usuarioAtual.id)||usuarioAtual; aplicarPermissoes(); } renderAtual(); } setSync('ok'); }
+// Aba escondida ou sem uso há 10 minutos não consulta nada (o banco gratuito descansa). Aba visível pergunta só a versão; baixa tudo apenas quando ela mudou.
+async function sincronizarBaixar(){ if(document.hidden||Date.now()-ultimoUso>600000) return; if(document.querySelector('.overlay.open')) return; if(enviando||pendente) return; let r; try { r=await fetch('/api/data?versao=1',{headers:authHeaders()}); if(r.ok){ const v=(await r.json()).versao; if(v&&v===versaoLocal){ setSync('ok'); return; } r=await fetch('/api/data',{headers:authHeaders()}); } } catch(e){ setSync('off'); return; } if(r.status===401){ let j={}; try{ j=await r.json(); }catch(e){} if(j.error==='login_necessario') sessaoExpirou(); return; } if(!r.ok) return; const recebido=await r.json(); if(enviando||pendente) return; versaoLocal=recebido.versao||''; const novo=normalize(recebido); if(JSON.stringify(novo)!==JSON.stringify(db)){ db=novo; if(!mesById(mesAtualId)) mesAtualId=db.meses[0]?db.meses[0].id:null; if(usuarioAtual){ usuarioAtual=(db.usuarios||[]).find(x=>x.id===usuarioAtual.id)||usuarioAtual; aplicarPermissoes(); } renderAtual(); } setSync('ok'); }
 function uid(p){ return (p||'id')+Date.now().toString(36)+Math.floor(Math.random()*1e6).toString(36); }
 
 /* ---------- Login e usuários ---------- */
@@ -750,7 +753,7 @@ async function fazerLogin(){
   const id=document.getElementById('loginUser').value, senha=document.getElementById('loginSenha').value, err=document.getElementById('loginErro');
   let r; try{ r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,senha})}); }
   catch(e){ err.textContent='Sem conexão. Tente de novo.'; err.style.display='block'; return; }
-  if(!r.ok){ err.textContent=r.status===429?'Muitas tentativas erradas. Espere uns 15 minutos e tente de novo.':'Senha incorreta. Tente de novo.'; err.style.display='block'; return; }
+  if(!r.ok){ err.textContent=r.status===429?'Muitas tentativas erradas. Espere uns 15 minutos e tente de novo.':r.status===403?'Sua senha ainda não foi criada no banco novo. Fale com o administrador.':r.status===401?'Senha incorreta. Tente de novo.':'O servidor está com problema. Sua senha pode estar certa; tente mais tarde.'; err.style.display='block'; return; }
   const j=await r.json(); try{ localStorage.setItem('bh-token',j.token); localStorage.setItem('bh-user',j.user.id); }catch(e){}
   location.reload();     // recarrega já com a sessão: o app abre os dados e entra como a pessoa
 }
@@ -1858,7 +1861,7 @@ const appInstalado=window.matchMedia('(display-mode: standalone)').matches||navi
 async function enviarInscricao(sub){
   const r=await fetch('/api/push',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({funcId:usuarioAtual.funcId,subscription:sub.toJSON()})});
   if(!r.ok) throw new Error('o servidor recusou ('+r.status+')');
-  try{ localStorage.setItem('bh-push-func',usuarioAtual.funcId); }catch(e){}
+  try{ localStorage.setItem('bh-push-func2',usuarioAtual.funcId); }catch(e){}
 }
 async function estadoAvisos(){
   // 29/10/2026: o card "Avisos no celular" foi retirado a pedido do Arthur (aparecia "Registration failed - push service error" em alguns aparelhos).
@@ -1868,7 +1871,7 @@ async function estadoAvisos(){
   try{
     const reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
     if(!sub) return;
-    let antigo=''; try{ antigo=localStorage.getItem('bh-push-func')||''; }catch(e){}
+    let antigo=''; try{ antigo=localStorage.getItem('bh-push-func2')||''; }catch(e){}
     if(antigo!==usuarioAtual.funcId){ try{ await enviarInscricao(sub); }catch(e){} }                 // outra pessoa entrou neste aparelho: passa a avisar ela
   }catch(e){}
 }

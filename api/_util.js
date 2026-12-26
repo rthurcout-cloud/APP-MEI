@@ -1,12 +1,15 @@
 // Ajudantes das funções de aviso (o "_" no nome faz a Vercel não tratar este arquivo como endereço).
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+// Com DATABASE_URL (Neon, gratuito) o app usa o banco novo; sem ela, continua no Upstash.
+const NEON = !!process.env.DATABASE_URL;
+const KV_URL = NEON ? 'neon' : (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL);
+const KV_TOKEN = NEON ? 'neon' : (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN);
 
 const DATA_KEY = 'banco-horas:data';   // dados do app: os avisos só LEEM esta chave, nunca gravam
 // Chaves próprias dos avisos:
 const KEYS = { push: 'banco-horas:push', log: 'banco-horas:avisos', dedupe: 'banco-horas:avisado:' };
 
 async function kv(command) {
+  if (NEON) return require('./_neon').kv(command);
   const res = await fetch(KV_URL, {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + KV_TOKEN, 'Content-Type': 'application/json' },
@@ -41,4 +44,4 @@ function parear(flat) {            // HGETALL do Upstash vem como [campo, valor,
   return out;
 }
 
-module.exports = { KV_URL, KV_TOKEN, DATA_KEY, KEYS, kv, lerDados, acessoOk, lerCorpo, parear };
+module.exports = { NEON, KV_URL, KV_TOKEN, DATA_KEY, KEYS, kv, lerDados, acessoOk, lerCorpo, parear };

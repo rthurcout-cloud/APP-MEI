@@ -1,13 +1,17 @@
 // Função serverless do Vercel: lê e grava os dados compartilhados no Vercel KV (Upstash Redis).
 //   GET  /api/data  -> retorna { funcionarios, meses, disponibilidade, funcoes, config, usuarios, gastos } (usuarios SEM as senhas)
+//   GET  /api/data?versao=1 -> { versao } só o número da versão (bem leve): o app só baixa tudo quando ela muda
 //   POST /api/data  -> salva os dados
 // Segurança:
 //   - exige sessão (header x-token, entregue por /api/login). Sem sessão válida: 401 { error: 'login_necessario' }.
 //   - as senhas nunca saem do servidor. Ao salvar, quem não manda a senha de um usuário mantém a que já estava.
 //   - só ADMINISTRADOR altera usuários, funcionários (valor/hora), funções, configurações e gastos. Funcionário grava só agenda, escala e ponto.
 //   - (se ACCESS_CODE estiver definido, continua exigindo também o header x-access-code.)
-const { KV_URL, KV_TOKEN, DATA_KEY, kv } = require('./_util');
-const { usuarioDaSessao } = require('./_auth');
+const { NEON, KV_URL, KV_TOKEN, DATA_KEY, kv } = require('./_util');
+const { usuarioDaSessao, verificar } = require('./_auth');
+
+const VERSAO_KEY = 'banco-horas:versao';   // muda a cada gravação
+const novaVersao = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 const semSenha = u => { const o = Object.assign({}, u); delete o.senha; return o; };
 
@@ -18,17 +22,35 @@ module.exports = async (req, res) => {
   if (!KV_URL || !KV_TOKEN) { res.status(500).json({ error: 'banco_nao_configurado' }); return; }
   if (!process.env.AUTH_SECRET) { res.status(500).json({ error: 'auth_nao_configurada' }); return; }
   try {
-    const out = await kv(['GET', DATA_KEY]);
-    const atual = out && out.result ? JSON.parse(out.result) : null;
+    // Conferência leve: não lê o banco inteiro, só a versão (a sessão é conferida pela assinatura).
+    if (req.method === 'GET' && req.query && req.query.versao) {
+      res.setHeader('Cache-Control', 'no-store');
+      if (!verificar(req.headers['x-token'] || '')) { res.status(401).json({ error: 'login_necessario' }); return; }
+      res.status(200).json({ versao: (await kv(['GET', VERSAO_KEY])).result || '' });
+      return;
+    }
+    const [bruto, versaoAtual] = (await kv(['MGET', DATA_KEY, VERSAO_KEY])).result;
+    const atual = bruto ? JSON.parse(bruto) : null;
     const instalacaoNova = !atual || !(atual.usuarios || []).length;      // banco ainda sem usuários: deixa criar o primeiro conjunto
     const quem = atual ? usuarioDaSessao(req, atual) : null;
     if (!quem && !instalacaoNova) { res.status(401).json({ error: 'login_necessario' }); return; }
+    // Banco novo ainda vazio: só um administrador com sessão válida pode fazer a primeira carga (a página dele, que já tem
+    // os dados, grava sozinha). Os outros recebem 503 e continuam com o que têm na tela, sem perder nem semear nada.
+    if (NEON && instalacaoNova) {
+      const t = verificar(req.headers['x-token'] || '');
+      let b = req.method === 'POST' ? req.body : null;
+      if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
+      const cheio = b && Array.isArray(b.usuarios) && (b.funcionarios || []).length && (b.meses || []).length;
+      if (!t || !cheio || !b.usuarios.some(u => u.id === t.u && u.papel === 'admin')) { res.status(503).json({ error: 'banco_em_preparo' }); return; }
+    }
     const admin = instalacaoNova || (quem && quem.papel === 'admin');
 
     if (req.method === 'GET') {
       const data = atual || { funcionarios: [], meses: [], gastos: [] };
       res.setHeader('Cache-Control', 'no-store');
-      res.status(200).json(Object.assign({}, data, { usuarios: (data.usuarios || []).map(semSenha) }));
+      let versao = versaoAtual;
+      if (!versao) { versao = novaVersao(); await kv(['SET', VERSAO_KEY, versao, 'NX']); }   // primeira vez depois desta atualização
+      res.status(200).json(Object.assign({}, data, { usuarios: (data.usuarios || []).map(semSenha), versao }));
       return;
     }
     if (req.method === 'POST') {
@@ -57,9 +79,11 @@ module.exports = async (req, res) => {
           const antigos = Object.fromEntries((atual.usuarios || []).map(u => [u.id, u]));
           safe.usuarios = safe.usuarios.map(u => {
             const senha = (typeof u.senha === 'string' && u.senha) ? u.senha : (antigos[u.id] && antigos[u.id].senha);
-            return senha ? Object.assign({}, u, { senha }) : null;
+            if (senha) return Object.assign({}, u, { senha });
+            return antigos[u.id] ? u : null;      // veio do banco antigo sem senha: fica, até o administrador criar uma
           }).filter(Boolean);
-          if (!safe.usuarios.some(u => u.papel === 'admin' && u.senha)) { res.status(400).json({ error: 'precisa_de_um_administrador_com_senha' }); return; }
+          const tinhaAdmin = (atual.usuarios || []).some(u => u.papel === 'admin' && u.senha);
+          if (!safe.usuarios.some(u => u.papel === 'admin' && (u.senha || !tinhaAdmin))) { res.status(400).json({ error: 'precisa_de_um_administrador_com_senha' }); return; }
         }
       }
       // Ponto: cada lançamento tem um carimbo de hora (t). Se dois aparelhos salvam juntos, fica o mais
@@ -80,7 +104,7 @@ module.exports = async (req, res) => {
           }));
         }
       } catch (e) { /* se não conseguir ler o banco, salva como veio */ }
-      await kv(['SET', DATA_KEY, JSON.stringify(safe)]);
+      await kv(['MSET', DATA_KEY, JSON.stringify(safe), VERSAO_KEY, novaVersao()]);   // dados e versão gravados juntos
       res.status(200).json({ ok: true });
       return;
     }
