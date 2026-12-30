@@ -1082,6 +1082,30 @@ function montarBlocoEscala(d){
 let calCol = parseInt(localStorage.getItem('bh-calcol')||'',10);
 function aplicarCalZoom(){ if(!calCol||isNaN(calCol)) calCol=(window.innerWidth<=640?92:132); calCol=Math.max(46,Math.min(176,calCol)); document.documentElement.style.setProperty('--cal-col',calCol+'px'); }
 function calZoomStep(dir){ if(!calCol||isNaN(calCol)) aplicarCalZoom(); calCol=Math.max(46,Math.min(176,calCol+dir*20)); localStorage.setItem('bh-calcol',String(calCol)); document.documentElement.style.setProperty('--cal-col',calCol+'px'); }
+/* ---------- Rotina da semana: preenche o ano inteiro de uma vez ---------- */
+const ROTINA_SEMANA={1:['Restaurando Vidas'],2:['Deboras'],3:['Culto'],4:['Ensaio'],5:['Classe A'],6:['Soul Jovem'],0:['Culto manha','Culto noite']};
+function isoDe(a,m,d){ return `${a}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+function corpusChristi(ano){ // 60 dias depois da Páscoa
+  const a=ano%19,b=Math.floor(ano/100),c=ano%100,d=b>>2,e=b%4,g=Math.floor((8*b+13)/25),h=(19*a+b-d-g+15)%30,i=c>>2,k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451);
+  const dt=new Date(ano,Math.floor((h+l-7*m+114)/31)-1,((h+l-7*m+114)%31)+1+60); return isoDe(ano,dt.getMonth()+1,dt.getDate());
+}
+// Só cria em dia sem nenhum evento; não altera nem apaga o que já existe.
+function eventosDaRotina(ano){
+  const pular=new Set([isoDe(ano,1,1),corpusChristi(ano),isoDe(ano,12,25),isoDe(ano,12,31)]), novos=[], base=uid('d');
+  db.meses.forEach(mes=>{ const p=mesAnoDe(mes); if(p.ano!==ano) return;
+    const ocupados=new Set((mes.dias||[]).map(d=>d.data)), nd=new Date(ano,p.mes,0).getDate();
+    for(let d=1;d<=nd;d++){ const iso=isoDe(ano,p.mes,d); if(pular.has(iso)||ocupados.has(iso)) continue;
+      ROTINA_SEMANA[new Date(ano,p.mes-1,d).getDay()].forEach(ev=>novos.push({mes,dia:{id:base+'r'+novos.length.toString(36),data:iso,diaSemana:diaSemanaPT(iso),evento:ev,escala:[],reg:{}}})); } });
+  return novos;
+}
+function anoTemMesVazio(ano){ return ano>=2027 && db.meses.some(m=>mesAnoDe(m).ano===ano && !(m.dias||[]).length); }
+function montarAnoRotina(ano){
+  if(!ehAdmin()) return;
+  const novos=eventosDaRotina(ano); if(!novos.length) return;
+  if(!confirm(`Criar ${novos.length} eventos em ${ano} com a rotina da semana?\n\nOs horários ficam em branco. Dias que já têm evento não mudam.`)) return;
+  novos.forEach(n=>{ if(!n.mes.dias) n.mes.dias=[]; n.mes.dias.push(n.dia); });
+  save(); renderAgenda();
+}
 function renderEscala(boxId){
   const box=document.getElementById(boxId); const mes=mesById(mesAtualId);
   aplicarCalZoom();
@@ -1103,7 +1127,8 @@ function renderEscala(boxId){
   }
   const legenda=`<div class="esc-legenda"><span class="lg"><span class="sw n"></span>não definido</span><span class="lg"><span class="sw v"></span>escalado / pode ✓</span><span class="lg"><span class="sw r"></span>não pode ✗</span><span style="color:var(--muted)">— toque no nome para alternar.</span></div>`;
   const emptyHint=!dias.length?(ehAdmin()?'<div class="hint" style="margin:0 0 8px">Agenda vazia — use <b>+ evento</b> no dia desejado para começar a montar a escala.</div>':'<div class="hint" style="margin:0 0 8px">Ainda não há eventos cadastrados neste mês.</div>'):'';
-  box.innerHTML=cab+legenda+emptyHint+`<div class="cal-wrap"><div class="cal-head">${head}</div><div class="cal-grid">${cells}</div></div><div class="hint" style="margin-top:8px">📱 No celular, use os botões <b>−</b> / <b>+</b> (Zoom) para diminuir e fazer a semana caber na tela, ou deslize para o lado.</div>`;
+  const btAno=(ehAdmin()&&anoTemMesVazio(ano))?`<div style="margin:0 0 12px"><button class="btn" onclick="montarAnoRotina(${ano})">📅 Montar ${ano} com a rotina da semana</button></div>`:'';
+  box.innerHTML=cab+legenda+emptyHint+btAno+`<div class="cal-wrap"><div class="cal-head">${head}</div><div class="cal-grid">${cells}</div></div><div class="hint" style="margin-top:8px">📱 No celular, use os botões <b>−</b> / <b>+</b> (Zoom) para diminuir e fazer a semana caber na tela, ou deslize para o lado.</div>`;
 }
 function openEscala(diaId){
   const mes=mesById(mesAtualId); const d=(mes.dias||[]).find(x=>x.id===diaId); if(!d) return;
